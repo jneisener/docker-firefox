@@ -9,6 +9,7 @@ concurrency:
 
 env:
   DOCKER_IMAGE_NAME: jneisener/firefox
+  UPSTREAM_REPO: jlesage/docker-firefox
   PLATFORMS: linux/amd64,linux/386,linux/arm64/v8
 
 on:
@@ -48,9 +49,14 @@ jobs:
         run: |
           # Determine the Docker container version.
           if [[ $GITHUB_EVENT_NAME == push ]]; then
-            # Commit pushed to master: latest tag's base version + timestamp.
-            LATEST_TAG=$(git describe --abbrev=0 --tags 2>/dev/null || echo v0.0.0)
-            VERSION=$(echo "$LATEST_TAG" | cut -d- -f1)-$(printf '%(%Y%m%d%H%M%S)T\n' -1)
+            # Commit pushed to master: newest upstream release contained in
+            # this commit + timestamp, e.g. v26.11.3-20261213183000.
+            git fetch --no-tags --quiet "https://github.com/${UPSTREAM_REPO}.git" \
+              '+refs/tags/v*:refs/upstream-tags/v*'
+            BASE_VERSION=$(git for-each-ref --merged HEAD --sort=-v:refname \
+              --format='%(refname:lstrip=2)' refs/upstream-tags/ \
+              | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)
+            VERSION=${BASE_VERSION:-v0.0.0}-$(printf '%(%Y%m%d%H%M%S)T\n' -1)
           elif [[ $GITHUB_EVENT_NAME == pull_request ]]; then
             # Pull request: use PR number as the version.
             VERSION=pr-${PR_NUMBER}
