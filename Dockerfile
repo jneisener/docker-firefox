@@ -8,7 +8,8 @@
 ARG DOCKER_IMAGE_VERSION=
 
 # Define software versions.
-ARG FIREFOX_VERSION=151.0.3-r0
+# renovate: datasource=repology depName=alpine_3_25/firefox versioning=loose
+ARG FIREFOX_VERSION=161.0.1-r0
 #ARG PROFILE_CLEANER_VERSION=2.36
 ARG NSPR_VERSION=4.38.2
 
@@ -40,18 +41,10 @@ RUN xx-verify \
     /tmp/nspr-install/usr/lib/libplds4.so
 
 # Pull base image.
-FROM jlesage/baseimage-gui:alpine-3.24-v4.14.0@sha256:4a9e01d57ca8ef2eb39ffda757c15bf388ef4da90f595dc5acbc70a71c785a13
+FROM jlesage/baseimage-gui:alpine-3.25-v4.15.3@sha256:22af2530dfe7845e17664f3fc37c44bbd4b0e0a9b9913d4d5a530a806a4df6e2
 
-# Docker image version is provided via build arg.
-ARG DOCKER_IMAGE_VERSION=
-
-# Define software versions.
-# renovate: datasource=repology depName=alpine_3_24/firefox versioning=loose
-ARG FIREFOX_VERSION=151.0.3-r0
-#ARG PROFILE_CLEANER_VERSION=2.36
-
-# Define software download URLs.
-#ARG PROFILE_CLEANER_URL=https://github.com/graysky2/profile-cleaner/raw/v${PROFILE_CLEANER_VERSION}/common/profile-cleaner.in
+ARG FIREFOX_VERSION
+ARG DOCKER_IMAGE_VERSION
 
 # Define working directory.
 WORKDIR /tmp
