@@ -1,5 +1,7 @@
 name: Docker image CI/CD
-permissions: write-all
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -11,16 +13,17 @@ env:
 
 on:
   push:
-    branches: '*'
-    tags:
-      - v[0-9][0-9].[0-9][0-9].[0-9]+
-      - v[0-9][0-9].[0-9][0-9].[0-9]+-pre.[0-9]+
+    branches: [master]
   pull_request:
 
 jobs:
   build:
     name: Build image
     runs-on: ubuntu-26.04
+    environment: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' && 'release' || '' }}
+    permissions:
+      contents: write  # create the release and its tag
+      packages: write  # push to ghcr.io
 
     steps:
 #      - name: Free disk space
@@ -34,37 +37,32 @@ jobs:
 #          docker-images: true
 #          swap-storage: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions-ecosystem/action-get-latest-tag@b7c32daec3395a9616f88548363a42652b22d435 # v1.6.0
-        id: get-latest-tag
+        with:
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+          persist-credentials: false
 
       - name: Prepare
         id: prep
+        env:
+          PR_NUMBER: ${{ github.event.number }}
         run: |
           # Determine the Docker container version.
-          VERSION=unknown
-          if [[ $GITHUB_REF =~ refs/tags/* ]]; then
-            # Git tag pushed: use tag as the version.
-            VERSION=${GITHUB_REF#refs/tags/}
-          elif [[ $GITHUB_REF =~ refs/heads/* ]]; then
-            # Git commit pushed: use the commit SHA as the version.
-            VERSION=$(echo ${{ steps.get-latest-tag.outputs.tag }}| cut -d- -f1)-$(printf '%(%Y%m%d%H%M%S)T\n' -1)
-          elif [[ $GITHUB_REF =~ refs/pull/* ]]; then
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            # Commit pushed to master: latest tag's base version + timestamp.
+            LATEST_TAG=$(git describe --abbrev=0 --tags 2>/dev/null || echo v0.0.0)
+            VERSION=$(echo "$LATEST_TAG" | cut -d- -f1)-$(printf '%(%Y%m%d%H%M%S)T\n' -1)
+          elif [[ $GITHUB_EVENT_NAME == pull_request ]]; then
             # Pull request: use PR number as the version.
-            VERSION=pr-${{ github.event.number }}
+            VERSION=pr-${PR_NUMBER}
           else
-            echo "::error::Unexpected GITHUB_REF: $GITHUB_REF"
+            echo "::error::Unexpected event: $GITHUB_EVENT_NAME"
             exit 1
           fi
           # Determine the version to put in container label.
           LABEL_VERSION=${VERSION}
-          if [[ $GITHUB_REF =~ refs/tags/* ]]; then
-            # Do not include the starting 'v' of the version.
-            LABEL_VERSION=${VERSION:1}
-          fi
           # Determine the Docker container tags.
           TAGS="${{ env.DOCKER_IMAGE_NAME }}:${VERSION}"
-          if [[ $GITHUB_REF =~ refs/heads/* ]]; then
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
             TAGS="$TAGS,${{ env.DOCKER_IMAGE_NAME }}:latest"
           fi
           TAGS="$TAGS,$(echo $TAGS | tr ',' '\n' | sed 's|^|ghcr.io/|' | tr '\n' ',')"
@@ -96,14 +94,14 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to DockerHub
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_PASSWORD }}
 
       - name: Login to GitHub Container Registry
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
@@ -113,7 +111,7 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event_name == 'push' }}
           provenance: false
           platforms: ${{ env.PLATFORMS }}
           tags: ${{ steps.prep.outputs.tags }}
@@ -122,18 +120,13 @@ jobs:
           cache-from: type=registry,ref=${{ env.CACHE_IMAGE }}
           cache-to: ${{ github.ref == 'refs/heads/master' && format('type=registry,ref={0},mode=max', env.CACHE_IMAGE) || '' }}
 
-      - uses: actions-ecosystem/action-push-tag@6e82caefe706f5a729e354df7443dc82f98a414f # v1.0.0
-        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/')
-        with:
-          tag: ${{ steps.prep.outputs.version }}
-
       - name: Inspect
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         run: |
           docker buildx imagetools inspect ${{ env.DOCKER_IMAGE_NAME }}:${{ steps.prep.outputs.version }}
 
       - name: Dockerhub description
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -143,7 +136,9 @@ jobs:
 
       - name: Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         with:
           generate_release_notes: true
-          tag_name: ${{ steps.prep.outputs.version }} 
+          # Creates the tag on the built commit (replaces action-push-tag).
+          tag_name: ${{ steps.prep.outputs.version }}
+          target_commitish: ${{ github.sha }}
