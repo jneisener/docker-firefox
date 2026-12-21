@@ -41,7 +41,7 @@ RUN xx-verify \
     /tmp/nspr-install/usr/lib/libplds4.so
 
 # Pull base image.
-FROM jlesage/baseimage-gui:alpine-3.25-v4.15.3@sha256:22af2530dfe7845e17664f3fc37c44bbd4b0e0a9b9913d4d5a530a806a4df6e2
+FROM jlesage/baseimage-gui:alpine-3.25-v4.15.4@sha256:db68c511972a4659ec419ca135c89b4037347f861c03c92e3262b531852ffb87
 
 ARG FIREFOX_VERSION
 ARG DOCKER_IMAGE_VERSION
